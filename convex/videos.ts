@@ -70,9 +70,12 @@ export const createVideo = convex
 
 export const getVideoById = convex
   .query()
-  .input({ id: v.id("videos") })
+  // A plain string, so a mangled ?video= link gets "not found" rather than a
+  // validator error that takes the whole page down.
+  .input({ id: v.string() })
   .handler(async (ctx, { id }) => {
-    return await ctx.db.get(id);
+    const videoId = ctx.db.normalizeId("videos", id);
+    return videoId ? await ctx.db.get(videoId) : null;
   })
   .public();
 
@@ -134,13 +137,20 @@ export const processVideoUrl = convex
   .action()
   .input({ url: v.string() })
   .handler(async (ctx, { url }): Promise<Id<"videos">> => {
+    // Production hides a plain Error's message from clients, so the reasons
+    // the form explains travel as ConvexErrors.
     const videoId = extractVideoId(url);
-    if (!videoId) throw new Error("Invalid YouTube URL");
+    if (!videoId) throw new ConvexError({ type: "INVALID_URL", message: "Invalid YouTube URL" });
 
     const existing = await ctx.runQuery(internalApi.videos.getVideoByYoutubeId, { videoId });
     if (existing) throw new ConvexError({ type: "DUPLICATE_VIDEO", id: existing._id });
 
-    const title = await getYoutubeVideoTitle(videoId);
+    const title = await getYoutubeVideoTitle(videoId).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith("Failed to fetch video metadata") || message.startsWith("Invalid YouTube metadata"))
+        throw new ConvexError({ type: "VIDEO_METADATA", message });
+      throw error;
+    });
 
     const { url: originalThumbnailUrl, buffer: thumbnailBuffer } =
       await fetchYoutubeThumbnailWithFallback(videoId);

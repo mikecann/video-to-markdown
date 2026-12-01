@@ -197,6 +197,39 @@ describe("videos module business logic", () => {
     });
   });
 
+  describe("errors the page can show", () => {
+    // Production replaces a plain Error's message with "Server Error" for
+    // clients, so the form can only explain what went wrong from a ConvexError.
+    // convex-test hands its data back as JSON text; the real client parses it.
+    const errorMessage = (error: unknown) => {
+      const data = (error as { data?: unknown }).data;
+      return (typeof data === "string" ? JSON.parse(data) : data)?.message;
+    };
+    it("rejects a URL that isn't YouTube with a ConvexError", async () => {
+      const t = convexTest(schema, modules);
+      const error = await t
+        .action(api.videos.processVideoUrl, { url: "https://example.com/x" })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ConvexError);
+      expect(errorMessage(error)).toBe("Invalid YouTube URL");
+    });
+
+    it("rejects a video YouTube can't find with a ConvexError", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+      const t = convexTest(schema, modules);
+      const error = await t
+        .action(api.videos.processVideoUrl, { url: "https://youtu.be/dQw4w9WgXcQ" })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ConvexError);
+      expect(errorMessage(error)).toMatch(/^Failed to fetch video metadata/);
+    });
+
+    it("getVideoById returns null for a link whose id isn't a video's", async () => {
+      const t = convexTest(schema, modules);
+      expect(await t.query(api.videos.getVideoById, { id: "abc" })).toBeNull();
+    });
+  });
+
   describe("getVideos", () => {
     const seedVideos = async (t: ReturnType<typeof convexTest>, n: number) => {
       await t.run(async (ctx) => {

@@ -67,7 +67,11 @@ http.route({
         videoDocId = err.data.id as Id<"videos">;
       } else {
         const message =
-          err instanceof Error ? err.message : "Failed to process video";
+          err instanceof ConvexError && typeof err.data?.message === "string"
+            ? err.data.message
+            : err instanceof Error
+              ? err.message
+              : "Failed to process video";
         const isClientError =
           message.includes("Invalid YouTube URL") ||
           message.includes("Failed to fetch video metadata") ||
