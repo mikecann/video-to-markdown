@@ -7,7 +7,12 @@ import { api } from "../../convex/_generated/api";
 import { routes, useRoute } from "../router";
 
 function getFriendlyError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
+  const message =
+    err instanceof ConvexError && typeof err.data?.message === "string"
+      ? err.data.message
+      : err instanceof Error
+        ? err.message
+        : String(err);
   if (message.includes("Invalid YouTube URL"))
     return "That doesn't look like a valid YouTube URL. Please try again.";
   if (
